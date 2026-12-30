@@ -1,0 +1,27 @@
+# Local connections and runtime state
+HUST.*
+*.db*
+*.dpapi
+*.xml
+*.tmp
+*.err
+*.log
+dashboard.url.txt
+config.json
+.env*
+*.local.*
+.preview/
+preview.cjs
+smoke-*/
+release-local*
+dist/
+# Build outputs
+*.exe
+*.zip
+*.gch
+*.a
+*.obj
+*.o
+build/
+.vs/
+.vscode/

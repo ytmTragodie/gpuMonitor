@@ -1,0 +1,7 @@
+LIBRARY winsqlite3.dll
+EXPORTS
+sqlite3_open
+sqlite3_exec
+sqlite3_errmsg
+sqlite3_free
+sqlite3_close

@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU Monitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#17292e;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1150px;margin:auto;padding:0 26px}header{background:white;border-bottom:1px solid #dde4e6}header>div,.row,nav,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header>div{height:72px}b{font-weight:600}header b{font-size:19px;letter-spacing:-.6px}svg{background:#093d39;padding:7px;border-radius:10px}.push{margin-left:auto}
+button,select,input{font:inherit;border-radius:8px;padding:8px 13px;border:1px solid #d7dfe0;background:white;color:inherit}button,select{cursor:pointer}button:hover{border-color:#138575}.primary{color:white;background:#086960;border-color:transparent}button:disabled{opacity:.45;cursor:default}
+h1{font-size:26px;margin:0}h2{font-size:18px;margin:0}small,.sub{color:#687b81;font-size:13px}section,article,dialog{border-radius:16px;padding:24px;background:white;border:1px solid #dfe6e8;box-shadow:0 2px 4px #203e4605}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0}article:only-child{grid-column:1/-1;background:#102f35;color:white;border:0;background-image:radial-gradient(ellipse at 10% 100%,#15484a,transparent 65%);padding:30px}
+article:only-child small{color:#b3c8cb}.badge{display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:13px;border-radius:7px;background:#eff6f5;color:#09695b;padding:4px 10px}
+i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--color);margin-right:5px}#live{color:#087668;font-size:13px}
+.metrics{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:24px;margin:22px 0}.value{font-size:clamp(23px,3vw,38px);font-weight:600;line-height:1.45;letter-spacing:-1px}
+article:not(:only-child) .value{font-size:23px}article:not(:only-child) .metrics{gap:10px}
+.track{background:#91a8ae44;height:6px;border-radius:6px;margin-top:8px;overflow:hidden}.track div{height:100%;background:#44ccb0}
+nav{background:#f1f4f5;border-radius:9px;padding:4px;gap:2px}nav button{border:0;background:none;font-size:13px;padding:6px 12px;color:#63737b}nav .active{background:white;color:#125e56;font-weight:600;box-shadow:0 1px 4px #15272a22}
+.legend{font-size:12px;color:#65767d;margin-top:21px;gap:18px}.line{display:grid;grid-template-columns:65px 1fr;align-items:center;font-size:12px;margin:8px 0}
+.bar{position:relative;height:30px;background:#f5f7f8;border-radius:5px}.bar span,.bar em{position:absolute;top:0;bottom:0}.bar em{background:#163d40;width:2px;top:-4px;bottom:-4px}.bar:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#ffffff88 0 1px,transparent 1px calc(100% / 24));pointer-events:none}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:#728389}.unknown{background:repeating-linear-gradient(135deg,#e1e6e8 0 3px,#eff2f3 3px 6px)}
+#hint{margin-top:14px;font-size:13px;color:#526b72;min-height:22px}dialog{width:min(450px,95%);color:inherit}dialog::backdrop{background:#132d3666}label{display:flex;align-items:center;justify-content:space-between;margin:15px 0}input[type=number]{width:130px}input[type=checkbox]{accent-color:#08766a;width:18px;height:18px}footer{padding:20px 0 42px}#error{color:#bc481d}
+@media(max-width:800px){#cards{grid-template-columns:1fr}main,header>div{padding:0 14px}article:only-child,section,article{padding:16px}.metrics{grid-template-columns:1fr 1fr;gap:12px}.metrics>div:first-child{grid-column:1/-1}header b{font-size:16px}#live{display:none}.line{grid-template-columns:54px 1fr}nav button{padding:5px 8px}}
+#plot{width:100%;height:174px;display:block;touch-action:pan-y}
+dialog{max-height:90vh;overflow:auto}details{margin:14px 0}summary{cursor:pointer;color:#086960}
+@media(max-width:550px){header>div{gap:6px}header button{padding:6px}header svg{display:none}}
+</style>
+<header><div><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#6af2bc" stroke-width="2.5"><path d="M1 13h5l4-10 4 18 4-12 2 4h3"/></svg><b>GPU Monitor</b><span class="push" id="live">连接中</span><button class="primary" id="open">空闲提醒</button></div></header>
+<main>
+<div class="row" style="margin-top:30px"><h1 id="title">实时概览</h1><span id="summary" class="sub"></span><span class="push sub" id="time"></span></div>
+<div id="error"></div><div id="cards"></div>
+<section style="margin-bottom:16px">
+<div class="row"><h2>GPU 利用率</h2><select id="card"></select><select id="period" class="push"><option value="1">最近 1 小时</option><option value="24">最近 24 小时</option><option value="168">最近 7 天</option></select></div>
+<div class="row sub" style="margin:12px 0"><span><i style="--color:#098475"></i>平均值</span><span><i style="--color:#efac57"></i>峰值</span><span id="reading" class="push"></span></div>
+<canvas id="plot"></canvas></section>
+<section>
+<div class="row"><h2>使用时间表</h2><select hidden id="gpu"></select><nav class="push" id="ranges"></nav></div>
+<div class="legend" id="legend"></div><div id="chart" style="margin-top:21px"></div>
+<div id="hint"></div>
+</section>
+<footer class="row sub"><span id="rate"></span><span class="push" id="notice"></span></footer>
+</main>
+<dialog id="settings"><form id="form">
+<div class="row"><h2>等待 GPU 空闲</h2><button type="button" class="push" id="close">关闭</button></div>
+<p class="sub" id="ruleText"></p>
+<details id="smtpbox"><summary>配置 163 邮箱 · 自发自收</summary>
+<label>邮箱<input id="address" placeholder="name@163.com" autocomplete="off"></label>
+<label>授权码<input type="password" id="code" autocomplete="new-password" placeholder="请勿输入登录密码"></label>
+<button type="button" id="storeMail">保存邮箱</button> <small>先关闭邮件等待再配置</small></details>
+<label>连续空闲（秒）<input id="secs" type="number" min="3" max="86400" required></label>
+<label>每卡最低可用显存（MiB）<input id="mb" type="number" min="0" max="1000000" required></label>
+<label>同时满足的卡数<input id="qty" type="number" min="1" max="64" required></label>
+<label>浏览器通知（保持此页面打开）<input type="checkbox" id="browser"></label>
+<label>邮件通知（可关闭个人电脑）<input type="checkbox" id="email"></label>
+<p id="mailinfo" class="sub"></p><p id="message"></p>
+<div class="row"><button type="button" id="test">测试邮件</button><button class="primary push">保存设置</button></div>
+</form></dialog>
+<dialog id="rules"><form id="rulesForm">
+<div class="row"><h2>监控设置</h2><button type="button" class="push" onclick="$('rules').close()">关闭</button></div>
+<p class="sub">同时满足下列条件时标记为空闲。桌面电脑可以忽略后台进程。空闲并不保证没有其他任务。</p>
+<label>利用率低于（%）<input type="number" id="threshold" min="1" max="100" required></label>
+<label>已用显存低于（MiB）<input type="number" id="limit" min="1" max="1000000" required></label>
+<label>必须没有计算进程<input type="checkbox" id="strict"></label>
+<label>采样间隔（秒）<input type="number" id="interval" min="10" max="60" required></label>
+<p class="sub">保留最近 7 天。修改判断条件后，从下次采样重新计时，不改写旧记录。</p>
+<button class="primary">保存设置</button> <small id="ruleMsg"></small>
+</form></dialog>
+<script>
+const $=id=>document.getElementById(id), states={idle:['空闲','#2ab899'],held:['仍占用','#efa947'],busy:['计算中','#e66b59'],unknown:['未知','#d9e1e5']};
+let key=location.hash.slice(1)||sessionStorage.key||'';
+sessionStorage.key=key;history.replaceState(null,'',location.pathname);
+let data,range=2,historyRows=[],lastHist=0,watch=null;
+const labels=['1 小时','今日','24 小时','本周'],mailState={waiting:'等待空闲',sending:'正在发送',sent:'已发送',tested:'测试已发送',off:'已关闭',failed:'发送失败'};
+const fmt=s=>new Date(s*1000).toLocaleTimeString('zh-CN',{hour12:false}),pad=v=>String(v).padStart(2,'0'),duration=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(pad).join(':');
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;');
+async function api(url,body){
+ const r=await fetch(url,{method:body?'POST':'GET',body:body&&JSON.stringify(body),headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(body?26000:5000)});
+ if(!r.ok)throw Error(r.status===403?'请使用监控程序输出的完整链接重新打开。':'请求失败 · '+r.status);
+ return r.json()
+}
+$('legend').innerHTML=Object.values(states).map(([n,c])=>'<span><i style="--color:'+c+'"></i>'+n+'</span>').join('')+'<span>│ 当前时间</span>';
+labels.forEach((name,i)=>{let b=document.createElement('button');b.textContent=name;b.onclick=()=>{range=i;draw()};$('ranges').append(b)});
+$('gpu').onchange=draw;
+function draw(){
+ if(!data)return;
+ [...$('ranges').children].forEach((b,i)=>b.className=i===range?'active':'');
+ $('gpu').hidden=range!==3||data.cards.length<2;
+ const now=data.now,day=new Date(now*1000);day.setHours(0,0,0,0);
+ if(range===3)day.setDate(day.getDate()-(day.getDay()+6)%7);
+ let html='',axis='',items=range===3?Array.from({length:7},(_,i)=>i):data.cards;
+ for(const item of items){
+  let week=range===3,id=week?$('gpu').value:item.id,start=range===0?now-3600:range===2?now-86400:day/1000;
+  if(week||range===1)day.setDate(day.getDate()+1);
+  let end=week||range===1?day/1000:now, width=end-start;
+  let pct=t=>100*(t-start)/width+'%',name=week?'周'+'一二三四五六日'[item]:'GPU '+item.index;
+  let bar='<span class="unknown" style="left:0;width:'+pct(Math.max(start,Math.min(now,end)))+'"></span>';
+  for(let [uuid,a,b,state] of historyRows){
+   if(uuid!==id||b<start||a>=end)continue;
+   let l=Math.max(start,a),r=Math.min(end,b);
+   let tip=name+' · '+fmt(l)+' – '+fmt(r)+' · '+states[state][0]+' · '+duration(r-l);
+   bar+='<span title="'+tip+'" style="left:'+pct(l)+';width:'+(r-l)*100/width+'%;min-width:1px;background:'+states[state][1]+'"></span>';
+  }
+  if(now>=start&&now<=end)bar+='<em style="left:'+pct(now)+'"></em>';
+  html+='<div class="line"><b>'+name+'</b><div class="bar">'+bar+'</div></div>';
+  axis=Array.from({length:7},(_,i)=>'<span>'+(i===6&&(week||range===1)?'24:00':fmt(start+width*i/6).slice(0,5))+'</span>').join('');
+ }
+ $('chart').innerHTML='<div class="line"><div></div><div class="axis">'+axis+'</div></div>'+html;
+ $('hint').textContent='悬停或点按色块查看时段详情 · 空白为未来时段';
+}
+$('chart').onpointerover=e=>{if(e.target.title)$('hint').textContent=e.target.title};
+function metric(label,value,p){return '<div><small>'+label+'</small><div class="value">'+value+'</div>'+(p==null?'':'<div class="track"><div style="width:'+Math.max(0,p)+'%"></div></div>')+'</div>'}
+function render(){
+ const {cards,now,demo}=data;
+ $('rate').textContent='每 '+data.rules.interval+' 秒采样 · 保留 7 天 · 灰色斜纹表示缺少记录';
+ const old=$('card').value;
+ $('card').innerHTML=cards.map(c=>'<option value="'+c.id+'">GPU '+c.index+'</option>').join('');
+ if(cards.some(c=>c.id===old))$('card').value=old;
+ refreshPlot();
+ $('title').textContent=demo?'四卡演示 · 模拟数据':'实时概览';
+ $('live').textContent='●  已连接';$('summary').textContent=cards.filter(c=>c.state==='idle').length+' / '+cards.length+' 张空闲';
+ $('time').textContent='采样于 '+fmt(now);
+ $('notice').textContent='浏览器提醒 '+(watch?'已开启':'已关闭')+'　邮件 '+(data.configured?mailState[data.status]:'未配置');
+ $('cards').innerHTML=cards.map(c=>{
+ let [state,color]=states[c.state],free=c.total-c.used;
+ return '<article><div class="row"><b>GPU '+c.index+'</b><small>'+esc(c.name)+'</small><span class="badge push"><i style="--color:'+color+'"></i>'+state+'</span></div><div class="metrics">'+
+ metric(c.state==='idle'?'已观测连续空闲':'当前状态持续',duration(now-c.since))+
+ metric('GPU 利用率',c.load<0?'—':c.load+'%',c.load)+metric('可用显存 / '+(c.total<0?'—':(c.total/1024).toFixed(1))+' GiB',c.used<0?'—':(free/1024).toFixed(2)+' GiB',c.total>0?100*free/c.total:0)+
+ '</div><small>计算进程 '+(c.processes<0?'未知':c.processes)+'　 ·　温度 '+(c.temp<0?'—':c.temp+' °C')+'　 ·　功耗 '+(c.power<0?'—':c.power+' W')+'　 ·　已用 '+(c.used<0?'—':c.used+' MiB')+'</small></article>'
+ }).join('')||'<article>未检测到 GPU，请检查 NVIDIA 驱动及 NVML。</article>';
+ let prev=$('gpu').value;$('gpu').innerHTML=cards.map(c=>'<option value="'+c.id+'">GPU '+c.index+'</option>').join('');
+ if(cards.some(c=>c.id===prev))$('gpu').value=prev;
+ draw();
+ if(watch){
+  let matches=cards.filter(c=>c.state==='idle'&&now-c.since>=watch.seconds&&c.total-c.used>=watch.mib);
+  if(matches.length>=watch.quantity){
+   try{new Notification('GPU Monitor · '+(demo?'模拟 ':'')+'GPU 已空闲',{body:'GPU '+matches.map(c=>c.index).join(', ')+' 已满足等待条件'});watch=null}
+   catch{$('error').textContent='无法显示系统通知，请检查浏览器权限。'}
+  }
+ }
+}
+async function poll(){
+ try{
+  const refresh=Date.now()-lastHist>=60000;
+  let d=await api(refresh?'/api?history':'/api');
+  if(!refresh&&JSON.stringify(d.cards.map(c=>[c.id,c.since]))!==JSON.stringify(data.cards.map(c=>[c.id,c.since]))){
+   d=await api('/api?history');lastHist=0
+  }
+  if(refresh||!lastHist){historyRows=d.history;lastHist=Date.now()}
+  for(const c of d.cards){
+   const row=historyRows.find(r=>r[0]===c.id&&r[1]===c.since);
+   if(row)row[2]=d.now
+  }
+  data=d;$('error').textContent='';render()
+ }catch(e){$('live').textContent='● 已断开';$('error').textContent=e.message+' 正在重连，以下为上次记录。';$('cards').style.opacity='.55'}
+ if($('live').textContent.includes('已连接'))$('cards').style.opacity='1';
+ setTimeout(poll,(data?.rules?.interval||10)*1000)
+}
+$('open').onclick=()=>{
+ if(!data)return;
+ $('secs').value=data.seconds;$('mb').value=data.mib;$('qty').value=data.quantity;
+ const r=data.rules;
+ $('ruleText').textContent='利用率低于 '+r.load+'%，显存低于 '+r.memory+' MiB，'+(r.strict?'无计算进程':'忽略进程数')+'。满足条件后各提醒一次。';
+ $('smtpbox').hidden=data.demo;
+ $('browser').checked=!!watch;$('email').checked=data.armed;
+ $('email').disabled=$('test').disabled=!data.configured;
+ $('mailinfo').textContent=data.configured?'邮件状态 · '+mailState[data.status]:data.demo?'演示模式不发送邮件。':'Windows 可在上方配置 163 邮箱，保存后无需重启。';
+ $('message').textContent='';$('settings').showModal()
+};
+$('close').onclick=()=>$('settings').close();
+$('test').onclick=async()=>{
+ $('test').disabled=true;$('message').textContent='正在测试…';
+ try{await api('/alert',{test:true});$('message').textContent=mailState[(await api('/api')).status]}catch(e){$('message').textContent=e.message}
+ $('test').disabled=false
+};
+$('form').onsubmit=async e=>{
+ e.preventDefault();
+ const cfg={seconds:+$('secs').value,mib:+$('mb').value,quantity:+$('qty').value,armed:$('email').checked};
+ try{
+  if($('browser').checked&&(!window.Notification||await Notification.requestPermission()!=='granted'))throw Error('请允许浏览器通知，或取消勾选。');
+  await api('/alert',cfg);watch=$('browser').checked?cfg:null;Object.assign(data,cfg,{status:cfg.armed?'waiting':'off'});$('settings').close();render()
+ }catch(e){$('message').textContent=e.message}
+};
+let trend,requestId=0;
+async function refreshPlot(){
+ const id=++requestId;
+ try{
+  const t=await api('/trend?h='+$('period').value);
+  if(id===requestId){trend=t;paint()}
+ }catch(e){$('reading').textContent='趋势暂不可用'}
+}
+function paint(cursor){
+ if(!trend||!data)return;
+ const canvas=$('plot'),w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio||1;
+ canvas.width=w*d;canvas.height=h*d;
+ const ctx=canvas.getContext('2d');ctx.scale(d,d);
+ const end=data.now,start=end-$('period').value*3600,step=trend.step;
+ const x=t=>40+(w-62)*(t-start)/(end-start),y=v=>10+(h-38)*(1-v/100);
+ const pts=trend.points.filter(p=>p[0]===$('card').value);
+ ctx.font='12px Segoe UI';ctx.fillStyle='#6d8187';ctx.textAlign='right';
+ for(let v=0;v<=100;v+=25){
+  ctx.fillText(v+'%',34,y(v)+4);ctx.strokeStyle='#e7eded';ctx.beginPath();ctx.moveTo(40,y(v));ctx.lineTo(w-22,y(v));ctx.stroke()
+ }
+ ctx.textAlign='center';
+ const ticks=w<500?3:6;
+ for(let i=0;i<=ticks;i++){
+  let t=start+(end-start)*i/ticks;
+  ctx.fillText($('period').value==='168'?new Date(t*1000).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}):fmt(t).slice(0,5),x(t),h-5)
+ }
+ for(const col of [3,2]){
+  ctx.strokeStyle=ctx.fillStyle=col===2?'#098475':'#efac57';ctx.lineWidth=col===2?2:1.5;
+  let prev=-Infinity;ctx.beginPath();
+  for(const p of pts){
+   if(p[1]-prev>step){ctx.moveTo(x(p[1]),y(p[col]));ctx.fillRect(x(p[1])-1.5,y(p[col])-1.5,3,3)}
+   else ctx.lineTo(x(p[1]),y(p[col]));
+   prev=p[1]
+  }
+  ctx.stroke()
+ }
+ const point=cursor===undefined?pts.at(-1):pts.find(p=>cursor>=x(p[1])&&cursor<x(p[1]+step));
+ if(point&&cursor!==undefined){ctx.strokeStyle='#789097';ctx.beginPath();ctx.moveTo(x(point[1]),10);ctx.lineTo(x(point[1]),h-28);ctx.stroke()}
+ $('reading').textContent=point?new Date(point[1]*1000).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})+' '+fmt(point[1]).slice(0,5)+' · '+step/60+' 分钟均值 '+point[2].toFixed(1)+'% · 峰值 '+point[3]+'%':'此时段无采样'
+}
+$('plot').onpointermove=e=>paint(e.offsetX);$('plot').onpointerleave=()=>paint();
+$('card').onchange=()=>paint();$('period').onchange=refreshPlot;window.addEventListener('resize',()=>paint());
+const gear=document.createElement('button');gear.textContent='监控设置';$('open').before(gear);
+gear.onclick=()=>{
+ if(!data)return;
+ const r=data.rules;
+ $('threshold').value=r.load;$('limit').value=r.memory;$('strict').checked=r.strict;$('interval').value=r.interval;
+ $('ruleMsg').textContent='';$('rules').showModal()
+};
+$('rulesForm').onsubmit=async e=>{
+ e.preventDefault();
+ const r={load:+$('threshold').value,memory:+$('limit').value,strict:$('strict').checked,interval:+$('interval').value};
+ try{await api('/rules',r);data.rules=r;$('rules').close();$('rate').textContent='已保存 · 下次采样生效'}
+ catch(e){$('ruleMsg').textContent=e.message}
+};
+$('settings').onclose=()=>$('code').value='';
+$('storeMail').onclick=async()=>{
+ try{
+  await api('/mail163',{address:$('address').value.trim(),code:$('code').value.trim()});
+  data.configured=true;$('test').disabled=$('email').disabled=false;
+  $('mailinfo').textContent='已加密保存，请点击测试邮件。';$('smtpbox').open=false;$('message').textContent=''
+ }catch(e){$('message').textContent='保存失败，请核对地址、授权码并关闭邮件等待。'+e.message}
+ finally{$('code').value=''}
+};
+poll();
+</script></html>
